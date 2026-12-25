@@ -1,10 +1,6 @@
 package app.expressiveclock.ui.sheets
 
-import android.app.Activity
-import android.content.Intent
-import android.media.RingtoneManager
 import android.net.Uri
-import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,20 +42,7 @@ fun NewAlarmPickerSheet(
     var vibrationPattern by rememberSaveable { mutableStateOf(initial.vibrationPattern) }
     var soundUri by rememberSaveable { mutableStateOf(initial.soundUri) }
 
-    var showSoundSourceDialog by remember { mutableStateOf(false) }
-
-    val ringtonePicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val picked: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
-            } else {
-                @Suppress("DEPRECATION")
-                result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
-            }
-            val persisted = CustomSoundStorage.persistIfExternal(context, picked)
-            soundUri = persisted?.toString() ?: SILENT
-        }
-    }
+    var showRingtoneSheet by remember { mutableStateOf(false) }
 
     val audioFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { picked: Uri? ->
         if (picked != null) {
@@ -73,7 +56,7 @@ fun NewAlarmPickerSheet(
     val soundLabel = remember(soundUri) {
         when {
             soundUri == null -> "Default"
-            soundUri == SILENT -> "Silent"
+            soundUri == SILENT -> "None"
             else -> CustomSoundStorage.getSoundTitle(context, soundUri)
         }
     }
@@ -104,9 +87,7 @@ fun NewAlarmPickerSheet(
             onLabelChange = { label = it },
             onToggleDay = { day -> days = if (day in days) days - day else days + day },
             onVibrationPatternChange = { vibrationPattern = it },
-            onSoundClick = {
-                showSoundSourceDialog = true
-            },
+            onSoundClick = { showRingtoneSheet = true },
             onCancel = {
                 scope.launch {
                     sheetState.hide()
@@ -133,35 +114,13 @@ fun NewAlarmPickerSheet(
             },
             onDelete = {},
         )
-        if (showSoundSourceDialog) {
-            androidx.compose.material3.AlertDialog(
-                onDismissRequest = { showSoundSourceDialog = false },
-                title = { androidx.compose.material3.Text("Choose sound source") },
-                text = { androidx.compose.material3.Text("Select a built-in system alarm tone or pick an audio file from your storage.") },
-                confirmButton = {
-                    androidx.compose.material3.TextButton(onClick = {
-                        showSoundSourceDialog = false
-                        audioFilePicker.launch(arrayOf("audio/*"))
-                    }) {
-                        androidx.compose.material3.Text("Audio file")
-                    }
-                },
-                dismissButton = {
-                    androidx.compose.material3.TextButton(onClick = {
-                        showSoundSourceDialog = false
-                        val existing = soundUri?.takeIf { it != SILENT && !it.startsWith("file://") }?.let(Uri::parse)
-                        ringtonePicker.launch(
-                            Intent(RingtoneManager.ACTION_RINGTONE_PICKER)
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM)
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "Alarm sound")
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, true)
-                                .putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing)
-                        )
-                    }) {
-                        androidx.compose.material3.Text("System ringtones")
-                    }
-                }
+        if (showRingtoneSheet) {
+            RingtonePickerSheet(
+                currentSoundUri = soundUri,
+                currentSoundLabel = soundLabel,
+                onSelectSoundUri = { soundUri = it },
+                onPickDeviceAudio = { audioFilePicker.launch(arrayOf("audio/*")) },
+                onDismiss = { showRingtoneSheet = false },
             )
         }
     }
