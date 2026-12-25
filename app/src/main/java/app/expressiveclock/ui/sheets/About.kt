@@ -90,20 +90,20 @@ private enum class AboutPage(val title: String, val body: List<String>) {
         "Privacy",
         listOf(
             "This app collects nothing, sends nothing and stores nothing outside your device. " +
-                "There is no account, no analytics, no crash reporting and no advertising ID.",
+                    "There is no account, no analytics, no crash reporting and no advertising ID.",
             "It cannot reach the network at all. The app does not hold the INTERNET permission, " +
-                "neither in its own manifest nor through any library it is built on, so Android " +
-                "refuses any connection it might try to open. This is enforced by the operating " +
-                "system, not by the app's good behaviour, and you can check it yourself: the full " +
-                "permission list is on the Permissions page and in the app's entry in Settings.",
+                    "neither in its own manifest nor through any library it is built on, so Android " +
+                    "refuses any connection it might try to open. This is enforced by the operating " +
+                    "system, not by the app's good behaviour, and you can check it yourself: the full " +
+                    "permission list is on the Permissions page and in the app's entry in Settings.",
             "Your alarms, timers, world clocks and preferences live in one file in the app's own " +
-                "private storage. Nothing else on the device can read it. Uninstalling the app " +
-                "deletes it.",
+                    "private storage. Nothing else on the device can read it. Uninstalling the app " +
+                    "deletes it.",
             "Android's own backup may copy that file to your Google account if you have device " +
-                "backup switched on. That is a setting you control, in Settings › Google › Backup, " +
-                "and it is the only way any of this data leaves the phone.",
+                    "backup switched on. That is a setting you control, in Settings › Google › Backup, " +
+                    "and it is the only way any of this data leaves the phone.",
             "Alarm sounds are played from the ringtones already on your device. Choosing one " +
-                "records which sound you picked, nothing more.",
+                    "records which sound you picked, nothing more.",
         ),
     ),
 
@@ -111,22 +111,20 @@ private enum class AboutPage(val title: String, val body: List<String>) {
         "Permissions",
         listOf(
             "Alarms & reminders (USE_EXACT_ALARM) lets the app ring at the minute you set. " +
-                "Inexact alarms are batched by the system and can drift by many minutes, which " +
-                "is not an alarm.",
+                    "Inexact alarms are batched by the system and can drift by many minutes, which " +
+                    "is not an alarm.",
             "Notifications (POST_NOTIFICATIONS) covers the ringing alarm, and the live timer and " +
-                "stopwatch you can control from the shade.",
-            "Full-screen notifications (USE_FULL_SCREEN_INTENT) let a ringing alarm take over a " +
-                "locked screen instead of arriving as a banner you have to find.",
+                    "stopwatch you can control from the shade.",
             "Run at startup (RECEIVE_BOOT_COMPLETED) is needed because alarms are held by the " +
-                "system and are lost on reboot, so the app re-arms them when the phone starts. " +
-                "It does nothing else at boot and does not stay running.",
+                    "system and are lost on reboot, so the app re-arms them when the phone starts. " +
+                    "It does nothing else at boot and does not stay running.",
             "Foreground service (FOREGROUND_SERVICE, …_MEDIA_PLAYBACK) runs only while an alarm " +
-                "is actually ringing, so the audio is not killed mid-ring. Timers and the " +
-                "stopwatch use no service at all; their notifications tick by themselves.",
+                    "is actually ringing, so the audio is not killed mid-ring. Timers and the " +
+                    "stopwatch use no service at all; their notifications tick by themselves.",
             "Vibrate (VIBRATE) is for alarms and timers set to vibrate.",
-            "Keep awake (WAKE_LOCK) holds the screen on while an alarm rings.",
+            "Keep awake (WAKE_LOCK) keeps the device awake while an alarm rings.",
             "There is no INTERNET permission, no location, no contacts, no storage and no " +
-                "microphone.",
+                    "microphone.",
         ),
     ),
 
@@ -137,18 +135,18 @@ private enum class AboutPage(val title: String, val body: List<String>) {
         "Licences",
         listOf(
             "This app's own code is MIT licensed. The bundled fonts are not; they are under the " +
-                "SIL Open Font License 1.1, reproduced in full at openfontlicense.org.",
+                    "SIL Open Font License 1.1, reproduced in full at openfontlicense.org.",
             "Google Sans Flex. Copyright 2015 Google LLC. SIL Open Font License 1.1. Modified: " +
-                "the per-script subsets Google serves are merged into one variable font, because " +
-                "Android cannot load woff2. Outlines and all six axes are unchanged.",
+                    "the per-script subsets Google serves are merged into one variable font, because " +
+                    "Android cannot load woff2. Outlines and all six axes are unchanged.",
             "Noto Sans Arabic. Copyright 2022 The Noto Project Authors. SIL Open Font License " +
-                "1.1. Modified: a ten-glyph subset (U+0660–0669) for the widget's Eastern Arabic " +
-                "numerals, because Google Sans Flex has no Arabic coverage.",
+                    "1.1. Modified: a ten-glyph subset (U+0660–0669) for the widget's Eastern Arabic " +
+                    "numerals, because Google Sans Flex has no Arabic coverage.",
             "Jetpack Compose, AndroidX, Material Symbols and androidx.graphics.shapes are under " +
-                "the Apache License 2.0, copyright The Android Open Source Project and Google LLC.",
+                    "the Apache License 2.0, copyright The Android Open Source Project and Google LLC.",
             "Google, Google Sans, Material, Android and Pixel are trademarks of Google LLC. This " +
-                "app is not affiliated with, sponsored by or endorsed by Google. It is an " +
-                "independent recreation of a published Material 3 Expressive concept design.",
+                    "app is not affiliated with, sponsored by or endorsed by Google. It is an " +
+                    "independent recreation of a published Material 3 Expressive concept design.",
         ),
     ),
 }

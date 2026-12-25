@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import app.expressiveclock.core.Alarm
+import app.expressiveclock.core.AlarmVibration
 import app.expressiveclock.core.ClockTimer
 import app.expressiveclock.core.Lap
 import app.expressiveclock.core.Stopwatch
@@ -267,7 +268,8 @@ private fun encodeAlarms(list: List<Alarm>) = JSONArray().apply {
                 .put("label", a.label)
                 .put("days", JSONArray(a.days.map { it.value }))
                 .put("enabled", a.enabled)
-                .put("vibrate", a.vibrate)
+                .put("vibrate", a.vibrationPattern.isEnabled)
+                .put("vibrationPattern", a.vibrationPattern.name)
                 .apply { a.soundUri?.let { put("sound", it) } }
                 .apply { a.snoozedUntilMillis?.let { put("snoozed", it) } }
         )
@@ -279,15 +281,21 @@ private fun parseAlarms(s: String): List<Alarm> = runCatching {
     (0 until arr.length()).map { i ->
         val o = arr.getJSONObject(i)
         val days = o.getJSONArray("days")
+        val legacyVibrate = o.optBoolean("vibrate", true)
+        val pattern = AlarmVibration.fromName(
+            name = o.optString("vibrationPattern").takeIf { it.isNotEmpty() },
+            fallbackVibrate = legacyVibrate,
+        )
         Alarm(
             id = o.getLong("id"),
             time = LocalTime.ofSecondOfDay(o.getLong("time")),
             label = o.optString("label", ""),
             days = (0 until days.length()).map { DayOfWeek.of(days.getInt(it)) }.toSet(),
             enabled = o.optBoolean("enabled", true),
-            vibrate = o.optBoolean("vibrate", true),
+            vibrate = pattern.isEnabled,
             soundUri = o.optString("sound").takeIf { it.isNotEmpty() },
             snoozedUntilMillis = o.optLong("snoozed").takeIf { it > 0L },
+            vibrationPattern = pattern,
         )
     }
 }.getOrDefault(emptyList())

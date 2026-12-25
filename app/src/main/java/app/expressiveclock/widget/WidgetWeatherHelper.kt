@@ -33,6 +33,17 @@ object WidgetWeatherHelper {
 
     enum class WeatherIconKind {
         LOADING,
+        LOADING_0,
+        LOADING_1,
+        LOADING_2,
+        LOADING_3,
+        LOADING_4,
+        LOADING_5,
+        LOADING_6,
+        LOADING_7,
+        LOADING_8,
+        LOADING_9,
+        LOADING_DONE,
         CLEAR_DAY,
         CLEAR_NIGHT,
         PARTLY_CLOUDY_DAY,
@@ -50,6 +61,7 @@ object WidgetWeatherHelper {
         val label: String,
     )
 
+    private const val BADGE_SEPARATOR = "|"
     private const val PREFS_NAME = "widget_weather_cache"
     private const val KEY_TEMP = "weather_temp_blended"
     private const val KEY_SYMBOL = "weather_symbol_blended"
@@ -82,8 +94,7 @@ object WidgetWeatherHelper {
                 .putLong(KEY_UPDATED_AT, now)
                 .apply()
             val (kind, isDay) = symbolCodeToKindAndDay(fresh.symbolCode)
-            val dayFlag = if (isDay) "D" else "N"
-            return "ICON:${kind.name}|$dayFlag|${fresh.temp}°"
+            return buildBadge(kind, isDay, fresh.temp)
         }
 
         return if (hasCached) formatCached(prefs) else ""
@@ -91,7 +102,7 @@ object WidgetWeatherHelper {
 
     fun parseBadge(badge: String): ParsedBadge {
         if (!badge.startsWith("ICON:")) return ParsedBadge(null, true, badge)
-        val parts = badge.removePrefix("ICON:").split('|')
+        val parts = badge.removePrefix("ICON:").split(BADGE_SEPARATOR)
         return when {
             parts.size >= 3 -> {
                 val kind = runCatching { WeatherIconKind.valueOf(parts[0]) }.getOrNull()
@@ -107,12 +118,17 @@ object WidgetWeatherHelper {
         }
     }
 
+    private fun buildBadge(kind: WeatherIconKind, isDay: Boolean, temp: Int): String {
+        val dayFlag = if (isDay) "D" else "N"
+        return listOf("ICON:" + kind.name, dayFlag, temp.toString() + "°")
+            .joinToString(BADGE_SEPARATOR)
+    }
+
     private fun formatCached(prefs: android.content.SharedPreferences): String {
         val temp = prefs.getInt(KEY_TEMP, 0)
         val symbol = prefs.getString(KEY_SYMBOL, "clearsky_day") ?: "clearsky_day"
         val (kind, isDay) = symbolCodeToKindAndDay(symbol)
-        val dayFlag = if (isDay) "D" else "N"
-        return "ICON:${kind.name}|$dayFlag|$temp°"
+        return buildBadge(kind, isDay, temp)
     }
 
     private data class WeatherSnapshot(

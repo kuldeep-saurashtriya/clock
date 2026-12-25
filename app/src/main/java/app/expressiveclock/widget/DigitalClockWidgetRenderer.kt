@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.RectF
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -349,11 +350,12 @@ object DigitalClockWidgetRenderer {
                     iconKind = parsed.iconKind,
                     isDay = parsed.isDay,
                     label = parsed.label,
-                    rightX = (w / 2f) + (weatherPaint.measureText(parsed.label) / 2f) + (if (parsed.iconKind != null) weatherSize * 0.6f else 0f),
+                    rightX = (w / 2f) + (weatherPaint.measureText(parsed.label) / 2f) + (if (parsed.iconKind != null || weatherText.startsWith("ICON:LOADING_F:")) weatherSize * 0.6f else 0f),
                     baselineY = h - (10f * density),
                     textPaint = weatherPaint,
                     normalColor = dateColorInt,
                     density = density,
+                    loaderProgress = parseLoaderProgress(weatherText),
                 )
             }
         } else {
@@ -389,7 +391,6 @@ object DigitalClockWidgetRenderer {
                 views.setViewPadding(R.id.live_colon, 0, 0, 0, colonLiftPx)
             }
 
-            // Compute exact width of the time block (`HH:MM`) so the right column never overlaps it
             val estimatedTimeWidth = (pair * 2f + colon + (6f * density)).roundToInt()
             val safeRightStartPx = (estimatedTimeWidth + (10f * density)).roundToInt()
                 .coerceAtMost((w * 0.60f).roundToInt())
@@ -403,15 +404,12 @@ object DigitalClockWidgetRenderer {
             views.setViewPadding(R.id.live_row, 0, 0, 0, 0)
             views.setViewPadding(R.id.live_row_slot, 0, timeTop, 0, 0)
 
-            // Constrain `live_date_slot` strictly to `safeRightStartPx..w` and allow 2 stacked lines
-            // for calendar event titles so nothing is ever cut off or collides with `12:00`
             val isEventPreview = dateOverride != null
             val dateDisplaySize = if (isEventPreview) {
                 val measured = datePaint.measureText(dateOverride)
                 if (measured <= availableRightWidth) {
                     rightTextSize * 0.85f
                 } else {
-                    // Auto-scale slightly and wrap onto 2 lines inside the bounded right column
                     (rightTextSize * 0.72f).coerceAtLeast(12.5f * density)
                 }
             } else {
@@ -506,6 +504,7 @@ object DigitalClockWidgetRenderer {
                     textPaint = weatherPaint,
                     normalColor = dateColorInt,
                     density = density,
+                    loaderProgress = parseLoaderProgress(weatherText),
                 )
             }
         }
@@ -513,12 +512,46 @@ object DigitalClockWidgetRenderer {
         return bmp
     }
 
+    /**
+     * Parses smooth high-framerate tokens like "ICON:LOADING_F:5:24|D|" into a 0f..1f progress.
+     */
+    private fun parseLoaderProgress(weatherText: String): Float? {
+        if (!weatherText.startsWith("ICON:LOADING_F:")) return null
+        val token = weatherText.removePrefix("ICON:LOADING_F:").substringBefore('|')
+        val parts = token.split(':')
+        if (parts.size != 2) return null
+        val frame = parts[0].toFloatOrNull() ?: return null
+        val total = parts[1].toFloatOrNull()?.takeIf { it > 0f } ?: return null
+        return ((frame % total) + total) % total / total
+    }
+
+    private fun isLoadingKind(iconKind: WeatherIconKind?, loaderProgress: Float?): Boolean {
+        if (loaderProgress != null) return true
+        return when (iconKind) {
+            WeatherIconKind.LOADING,
+            WeatherIconKind.LOADING_0,
+            WeatherIconKind.LOADING_1,
+            WeatherIconKind.LOADING_2,
+            WeatherIconKind.LOADING_3,
+            WeatherIconKind.LOADING_4,
+            WeatherIconKind.LOADING_5,
+            WeatherIconKind.LOADING_6,
+            WeatherIconKind.LOADING_7,
+            WeatherIconKind.LOADING_8,
+            WeatherIconKind.LOADING_9,
+            WeatherIconKind.LOADING_DONE,
+                -> true
+            else -> false
+        }
+    }
+
     private fun resolveWeatherIconColor(
-        iconKind: WeatherIconKind,
+        iconKind: WeatherIconKind?,
         isDay: Boolean,
         normalColor: Int,
+        loaderProgress: Float?,
     ): Int {
-        if (iconKind == WeatherIconKind.LOADING) return normalColor
+        if (isLoadingKind(iconKind, loaderProgress)) return normalColor
 
         val sunnyDayColor = 0xFFA2D2CF.toInt()
         val midToneColor = 0xFF6F9F9C.toInt()
@@ -549,14 +582,19 @@ object DigitalClockWidgetRenderer {
         textPaint: Paint,
         normalColor: Int,
         density: Float,
+        loaderProgress: Float? = null,
     ) {
-        canvas.drawText(label, rightX, baselineY, textPaint)
-        if (iconKind == null) return
+        if (label.isNotEmpty()) {
+            canvas.drawText(label, rightX, baselineY, textPaint)
+        }
+        if (iconKind == null && loaderProgress == null) return
 
-        val iconColor = resolveWeatherIconColor(iconKind, isDay, normalColor)
-        val textWidth = textPaint.measureText(label)
-        val iconSize = textPaint.textSize * 0.92f
-        val gap = 4.5f * density
+        val iconColor = resolveWeatherIconColor(iconKind, isDay, normalColor, loaderProgress)
+        val textWidth = if (label.isNotEmpty()) textPaint.measureText(label) else 0f
+        val isLoader = isLoadingKind(iconKind, loaderProgress)
+        val cloudStrokeWidth = (1.7f * density).coerceAtLeast(2f)
+        val iconSize = textPaint.textSize * if (isLoader) 1.2236f else 0.92f
+        val gap = if (label.isNotEmpty()) 4.5f * density else (cloudStrokeWidth / 2f) + (2.5f * density)
         val iconRight = rightX - textWidth - gap
         val iconLeft = iconRight - iconSize
         val capBounds = android.graphics.Rect()
@@ -623,31 +661,78 @@ object DigitalClockWidgetRenderer {
             canvas.drawPath(path, fillPaint)
         }
 
+        fun drawLoadingCloudSpinner(progress: Float, showCheckmark: Boolean) {
+            val scale = iconSize / 18.5f
+            fun gx(x: Float) = cx + (x - 11.75f) * scale
+            fun gy(y: Float) = cy + (y - 12.15f) * scale
+
+            val cloudPath = Path().apply {
+                moveTo(gx(12.0f), gy(18.5f))
+                lineTo(gx(6.5f), gy(18.5f))
+                arcTo(RectF(gx(2.5f), gy(10.5f), gx(10.5f), gy(18.5f)), 90f, 177.5f, false)
+                arcTo(RectF(gx(6.3f), gy(5.8f), gx(16.7f), gy(16.2f)), 185.5f, 181.1f, false)
+                arcTo(RectF(gx(14.0f), gy(11.5f), gx(21.0f), gy(18.5f)), 256.2f, 193.8f, false)
+                close()
+            }
+
+            val cloudStroke = Paint(strokePaint).apply {
+                strokeWidth = cloudStrokeWidth
+            }
+
+            if (showCheckmark) {
+                canvas.drawPath(cloudPath, cloudStroke)
+                val checkPath = Path().apply {
+                    moveTo(gx(8.8f), gy(13.3f))
+                    lineTo(gx(11.0f), gy(15.5f))
+                    lineTo(gx(15.2f), gy(11.1f))
+                }
+                canvas.drawPath(checkPath, cloudStroke)
+                return
+            }
+
+            val pm = PathMeasure(cloudPath, true)
+            val totalLen = pm.length
+            if (totalLen <= 0f) {
+                canvas.drawPath(cloudPath, cloudStroke)
+                return
+            }
+
+            val gapFraction = 0.12f
+            val visibleLen = totalLen * (1f - gapFraction)
+            val reversedProgress = (1f - (progress % 1f)) % 1f
+            val startDist = reversedProgress * totalLen
+            val endDist = startDist + visibleLen
+
+            val openLoop = Path()
+            if (endDist <= totalLen) {
+                pm.getSegment(startDist, endDist, openLoop, true)
+            } else {
+                pm.getSegment(startDist, totalLen, openLoop, true)
+                pm.getSegment(0f, endDist - totalLen, openLoop, false)
+            }
+            canvas.drawPath(openLoop, cloudStroke)
+        }
+
+        if (loaderProgress != null) {
+            drawLoadingCloudSpinner(progress = loaderProgress, showCheckmark = false)
+            return
+        }
+
         val r = iconSize * 0.48f
         when (iconKind) {
-            WeatherIconKind.LOADING -> {
-                val halfW = iconSize * 0.32f
-                val halfH = iconSize * 0.40f
-                canvas.drawLine(cx - halfW * 1.15f, cy - halfH, cx + halfW * 1.15f, cy - halfH, strokePaint)
-                canvas.drawLine(cx - halfW * 1.15f, cy + halfH, cx + halfW * 1.15f, cy + halfH, strokePaint)
-                val frame = Path().apply {
-                    moveTo(cx - halfW, cy - halfH)
-                    lineTo(cx + halfW, cy - halfH)
-                    lineTo(cx, cy)
-                    lineTo(cx + halfW, cy + halfH)
-                    lineTo(cx - halfW, cy + halfH)
-                    lineTo(cx, cy)
-                    close()
-                }
-                canvas.drawPath(frame, strokePaint)
-                val sand = Path().apply {
-                    moveTo(cx - halfW * 0.68f, cy + halfH)
-                    lineTo(cx + halfW * 0.68f, cy + halfH)
-                    lineTo(cx, cy + halfH * 0.32f)
-                    close()
-                }
-                canvas.drawPath(sand, fillPaint)
-            }
+            WeatherIconKind.LOADING,
+            WeatherIconKind.LOADING_0,
+                -> drawLoadingCloudSpinner(progress = 0.0f, showCheckmark = false)
+            WeatherIconKind.LOADING_1 -> drawLoadingCloudSpinner(progress = 0.1f, showCheckmark = false)
+            WeatherIconKind.LOADING_2 -> drawLoadingCloudSpinner(progress = 0.2f, showCheckmark = false)
+            WeatherIconKind.LOADING_3 -> drawLoadingCloudSpinner(progress = 0.3f, showCheckmark = false)
+            WeatherIconKind.LOADING_4 -> drawLoadingCloudSpinner(progress = 0.4f, showCheckmark = false)
+            WeatherIconKind.LOADING_5 -> drawLoadingCloudSpinner(progress = 0.5f, showCheckmark = false)
+            WeatherIconKind.LOADING_6 -> drawLoadingCloudSpinner(progress = 0.6f, showCheckmark = false)
+            WeatherIconKind.LOADING_7 -> drawLoadingCloudSpinner(progress = 0.7f, showCheckmark = false)
+            WeatherIconKind.LOADING_8 -> drawLoadingCloudSpinner(progress = 0.8f, showCheckmark = false)
+            WeatherIconKind.LOADING_9 -> drawLoadingCloudSpinner(progress = 0.9f, showCheckmark = false)
+            WeatherIconKind.LOADING_DONE -> drawLoadingCloudSpinner(progress = 0f, showCheckmark = true)
             WeatherIconKind.CLEAR_DAY -> drawSun(cx, cy, r)
             WeatherIconKind.CLEAR_NIGHT -> drawMoon(cx, cy, r)
             WeatherIconKind.PARTLY_CLOUDY_DAY -> {
@@ -689,6 +774,7 @@ object DigitalClockWidgetRenderer {
                 }
                 canvas.drawPath(bolt, strokePaint)
             }
+            null -> Unit
         }
     }
 

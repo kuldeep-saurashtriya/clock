@@ -1,6 +1,13 @@
 package app.expressiveclock.ui.sheets
 
+import android.os.Build
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,56 +23,55 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Label
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Vibration
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateIntAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.border
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import android.os.Build
-import android.view.HapticFeedbackConstants
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.expressiveclock.alarm.AlarmService
+import app.expressiveclock.core.AlarmVibration
 import app.expressiveclock.ui.elasticClickable
-import app.expressiveclock.ui.glass
 import app.expressiveclock.ui.theme.ClockFace
 import app.expressiveclock.ui.theme.Numerals
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.format.TextStyle as DayTextStyle
 import java.time.temporal.WeekFields
@@ -80,13 +86,13 @@ internal fun systemFirstDay(): DayOfWeek = WeekFields.of(Locale.getDefault()).fi
 
 internal val AlarmSheetShape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp)
 private val AlarmCardShape = RoundedCornerShape(22.dp)
-private val AlarmControlShape = RoundedCornerShape(18.dp)
 private val TickerItemHeight = 72.dp
 private val TickerViewportHeight = 184.dp
 private val TickerHighlightHeight = 58.dp
 private val TickerFrameShape = RoundedCornerShape(26.dp)
 
 /** Shared Material-card presentation used by both the create and edit alarm sheets. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlarmPickerSheetContent(
     title: String,
@@ -98,7 +104,7 @@ fun AlarmPickerSheetContent(
     label: String,
     days: Set<DayOfWeek>,
     weekOrder: List<DayOfWeek>,
-    vibrate: Boolean,
+    vibrationPattern: AlarmVibration,
     soundLabel: String,
     showDelete: Boolean,
     onHourChange: (Int) -> Unit,
@@ -107,12 +113,14 @@ fun AlarmPickerSheetContent(
     onEditingHourChange: (Boolean) -> Unit,
     onLabelChange: (String) -> Unit,
     onToggleDay: (DayOfWeek) -> Unit,
-    onVibrateChange: (Boolean) -> Unit,
+    onVibrationPatternChange: (AlarmVibration) -> Unit,
     onSoundClick: () -> Unit,
     onCancel: () -> Unit,
     onSave: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    var showVibrationPicker by remember { mutableStateOf(false) }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -227,9 +235,9 @@ fun AlarmPickerSheetContent(
 
         AlarmOptionsCard(
             soundLabel = soundLabel,
-            vibrate = vibrate,
+            vibrationLabel = vibrationPattern.label,
             onSoundClick = onSoundClick,
-            onVibrateChange = onVibrateChange,
+            onVibrationClick = { showVibrationPicker = true },
         )
 
         if (showDelete) {
@@ -238,6 +246,217 @@ fun AlarmPickerSheetContent(
         }
 
         Spacer(Modifier.height(2.dp))
+    }
+
+    if (showVibrationPicker) {
+        VibrationPickerSheet(
+            selected = vibrationPattern,
+            onSelect = onVibrationPatternChange,
+            onDismiss = { showVibrationPicker = false },
+        )
+    }
+}
+
+/** Compatibility overload so expanded/tablet callers using the old boolean toggle keep compiling. */
+@Composable
+fun AlarmPickerSheetContent(
+    title: String,
+    hour: Int,
+    minute: Int,
+    is24Hour: Boolean,
+    pm: Boolean,
+    editingHour: Boolean,
+    label: String,
+    days: Set<DayOfWeek>,
+    weekOrder: List<DayOfWeek>,
+    vibrate: Boolean,
+    soundLabel: String,
+    showDelete: Boolean,
+    onHourChange: (Int) -> Unit,
+    onMinuteChange: (Int) -> Unit,
+    onPmChange: (Boolean) -> Unit,
+    onEditingHourChange: (Boolean) -> Unit,
+    onLabelChange: (String) -> Unit,
+    onToggleDay: (DayOfWeek) -> Unit,
+    onVibrateChange: (Boolean) -> Unit,
+    onSoundClick: () -> Unit,
+    onCancel: () -> Unit,
+    onSave: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    AlarmPickerSheetContent(
+        title = title,
+        hour = hour,
+        minute = minute,
+        is24Hour = is24Hour,
+        pm = pm,
+        editingHour = editingHour,
+        label = label,
+        days = days,
+        weekOrder = weekOrder,
+        vibrationPattern = if (vibrate) AlarmVibration.DEFAULT else AlarmVibration.NONE,
+        soundLabel = soundLabel,
+        showDelete = showDelete,
+        onHourChange = onHourChange,
+        onMinuteChange = onMinuteChange,
+        onPmChange = onPmChange,
+        onEditingHourChange = onEditingHourChange,
+        onLabelChange = onLabelChange,
+        onToggleDay = onToggleDay,
+        onVibrationPatternChange = { onVibrateChange(it.isEnabled) },
+        onSoundClick = onSoundClick,
+        onCancel = onCancel,
+        onSave = onSave,
+        onDelete = onDelete,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VibrationPickerSheet(
+    selected: AlarmVibration,
+    onSelect: (AlarmVibration) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+
+    DisposableEffect(Unit) {
+        onDispose {
+            AlarmService.cancelPreviewVibration(context)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = {
+            AlarmService.cancelPreviewVibration(context)
+            onDismiss()
+        },
+        sheetState = sheetState,
+        shape = AlarmSheetShape,
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp, vertical = 6.dp)
+                .padding(bottom = 18.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = {
+                        AlarmService.cancelPreviewVibration(context)
+                        scope.launch { sheetState.hide() }.invokeOnCompletion {
+                            onDismiss()
+                        }
+                    },
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "Back",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    "Vibration",
+                    style = MaterialTheme.typography.titleLargeEmphasized,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Top card: No vibration
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(AlarmCardShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .25f), AlarmCardShape),
+            ) {
+                VibrationOptionRow(
+                    label = AlarmVibration.NONE.label,
+                    selected = selected == AlarmVibration.NONE,
+                    onClick = {
+                        AlarmService.cancelPreviewVibration(context)
+                        onSelect(AlarmVibration.NONE)
+                    },
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            Text(
+                "Vibration effect",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 12.dp, bottom = 8.dp),
+            )
+
+            // Effects card: Default, Waltz, Syncopation, Heartbeat, Long, Volley
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(AlarmCardShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .25f), AlarmCardShape),
+            ) {
+                AlarmVibration.EFFECTS.forEachIndexed { index, option ->
+                    VibrationOptionRow(
+                        label = option.label,
+                        selected = selected == option,
+                        onClick = {
+                            onSelect(option)
+                            AlarmService.previewVibration(context, option)
+                        },
+                    )
+                    if (index < AlarmVibration.EFFECTS.lastIndex) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = .30f),
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VibrationOptionRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(58.dp)
+            .elasticClickable(onClick = onClick)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = MaterialTheme.colorScheme.primary,
+                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = .55f),
+            ),
+        )
     }
 }
 
@@ -251,16 +470,6 @@ private fun AlarmWheel(
 ) {
     if (values.isEmpty()) return
 
-    /*
-     * Present the wheel as a very large repeating list rather than a finite 0..59 / 1..12 list.
-     * This gives the picker the expected "infinite" feel in both directions. A minute wheel can
-     * therefore go from 05 -> 59 with one short upward swipe instead of forcing the user to travel
-     * all the way to the end of the list.
-     *
-     * We intentionally keep a generous number of cycles on either side of the starting point so
-     * normal flings never reach an edge. Items are lightweight and LazyColumn only composes what is
-     * visible, so this does not materially increase composition work.
-     */
     val cycleCount = 1001
     val middleCycle = cycleCount / 2
     val selectedIndex = values.indexOf(selected).coerceAtLeast(0)
@@ -298,11 +507,6 @@ private fun AlarmWheel(
             }
     }
 
-    /*
-     * If the selected value changes externally (for example when AM/PM is changed), gently move
-     * the current wheel to the nearest occurrence of that value rather than jumping hundreds of
-     * rows. During an active fling the wheel itself is the source of truth, so we leave it alone.
-     */
     LaunchedEffect(selected) {
         if (state.isScrollInProgress) return@LaunchedEffect
 
@@ -333,7 +537,6 @@ private fun AlarmWheel(
         modifier = modifier.height(TickerViewportHeight),
         contentAlignment = Alignment.Center,
     ) {
-        // Stationary selection window. The wheel itself moves underneath this frame.
         Box(
             modifier = Modifier
                 .fillMaxWidth(.82f)
@@ -383,8 +586,6 @@ private fun AlarmWheel(
             }
         }
 
-        // Fade the list into the sheet background at the top and bottom while leaving the fixed
-        // selection frame untouched.
         Box(
             Modifier
                 .fillMaxWidth()
@@ -544,9 +745,9 @@ private fun AlarmNameCard(label: String, onLabelChange: (String) -> Unit) {
 @Composable
 private fun AlarmOptionsCard(
     soundLabel: String,
-    vibrate: Boolean,
+    vibrationLabel: String,
     onSoundClick: () -> Unit,
-    onVibrateChange: (Boolean) -> Unit,
+    onVibrationClick: () -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -566,12 +767,15 @@ private fun AlarmOptionsCard(
             OptionIconBubble(Icons.Outlined.MusicNote)
             Spacer(Modifier.width(12.dp))
             Text("Sound", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(12.dp))
             Text(
                 soundLabel,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
             )
             Spacer(Modifier.width(8.dp))
             Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -583,24 +787,26 @@ private fun AlarmOptionsCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 12.dp)
-                .height(48.dp),
+                .height(60.dp)
+                .elasticClickable(onClick = onVibrationClick)
+                .padding(start = 16.dp, end = 16.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             OptionIconBubble(Icons.Outlined.Vibration)
             Spacer(Modifier.width(12.dp))
             Text("Vibration", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.weight(1f))
-            Switch(
-                checked = vibrate,
-                onCheckedChange = onVibrateChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    checkedTrackColor = MaterialTheme.colorScheme.primary,
-                    uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                ),
+            Spacer(Modifier.width(12.dp))
+            Text(
+                vibrationLabel,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
             )
+            Spacer(Modifier.width(8.dp))
+            Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

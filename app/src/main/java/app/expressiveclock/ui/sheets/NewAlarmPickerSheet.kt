@@ -17,15 +17,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import app.expressiveclock.core.Alarm
 import app.expressiveclock.data.WeekStart
 import app.expressiveclock.data.order
 import kotlinx.coroutines.launch
-import java.time.DayOfWeek
 import java.time.LocalTime
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,9 +43,8 @@ fun NewAlarmPickerSheet(
     var editingHour by rememberSaveable { mutableStateOf(true) }
     var label by rememberSaveable { mutableStateOf(initial.label.ifBlank { "Alarm" }) }
     var days by remember { mutableStateOf(initial.days) }
-    var vibrate by rememberSaveable { mutableStateOf(initial.vibrate) }
+    var vibrationPattern by rememberSaveable { mutableStateOf(initial.vibrationPattern) }
     var soundUri by rememberSaveable { mutableStateOf(initial.soundUri) }
-
 
     var showSoundSourceDialog by remember { mutableStateOf(false) }
 
@@ -98,7 +94,7 @@ fun NewAlarmPickerSheet(
             label = label,
             days = days,
             weekOrder = weekStart.order(systemFirstDay()),
-            vibrate = vibrate,
+            vibrationPattern = vibrationPattern,
             soundLabel = soundLabel,
             showDelete = false,
             onHourChange = { hour = it },
@@ -107,7 +103,7 @@ fun NewAlarmPickerSheet(
             onEditingHourChange = { editingHour = it },
             onLabelChange = { label = it },
             onToggleDay = { day -> days = if (day in days) days - day else days + day },
-            onVibrateChange = { vibrate = it },
+            onVibrationPatternChange = { vibrationPattern = it },
             onSoundClick = {
                 showSoundSourceDialog = true
             },
@@ -125,8 +121,9 @@ fun NewAlarmPickerSheet(
                     label = label.trim(),
                     days = days,
                     enabled = true,
-                    vibrate = vibrate,
+                    vibrate = vibrationPattern.isEnabled,
                     soundUri = soundUri,
+                    vibrationPattern = vibrationPattern,
                 )
                 scope.launch {
                     sheetState.hide()

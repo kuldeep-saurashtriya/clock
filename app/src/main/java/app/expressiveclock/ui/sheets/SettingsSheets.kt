@@ -42,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.expressiveclock.data.ClockSettings
@@ -51,9 +50,8 @@ import app.expressiveclock.data.HourFormat
 import app.expressiveclock.data.SILENT
 import app.expressiveclock.data.WeekStart
 import app.expressiveclock.data.formatPresetLabel
-import app.expressiveclock.ui.theme.Palette
 import app.expressiveclock.ui.elasticClickable
-import app.expressiveclock.widget.ClockWidgetProvider
+import app.expressiveclock.ui.theme.Palette
 import app.expressiveclock.widget.WidgetEntryPoints
 
 /**
@@ -223,7 +221,6 @@ fun AlarmSettingsSheet(
                 label = ::minutesLabel,
                 onSelect = { v -> onChange { it.copy(alarms = it.alarms.copy(snoozeMinutes = v)) } },
             )
-            FullScreenIntentRow()
             ChoiceRow(
                 title = "Start week on",
                 value = settings.alarms.weekStart,
@@ -231,7 +228,6 @@ fun AlarmSettingsSheet(
                 label = { it.label },
                 onSelect = { v -> onChange { it.copy(alarms = it.alarms.copy(weekStart = v)) } },
             )
-
         }
     }
 }
@@ -373,41 +369,6 @@ private fun WidgetRows() {
 }
 
 /**
- * Offers the full-screen-intent grant, and only when it is missing.
- *
- * From Android 14 `USE_FULL_SCREEN_INTENT` is no longer install-granted to anything but calling
- * apps; for everyone else the declared permission is downgraded to a heads-up banner, which is
- * how a ringing alarm ends up as a notification you have to find rather than a screen you cannot
- * miss. `canUseFullScreenIntent()` is the documented way to ask, and
- * `ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT` the documented way to send the user to grant it.
- *
- * It is a row rather than a launch-time dialog on purpose: the app is perfectly usable without it,
- * and prompting for a special permission before the user has set a single alarm is how permission
- * prompts get dismissed reflexively.
- */
-@Composable
-private fun FullScreenIntentRow() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
-    val context = LocalContext.current
-    val nm = context.getSystemService(android.app.NotificationManager::class.java)
-    // Re-read on every recomposition rather than remembering: the user grants this in Settings and
-    // comes back, and a cached value would still say "not allowed" on their return.
-    if (nm?.canUseFullScreenIntent() != false) return
-    NavigateRow(
-        title = "Full-screen alarms",
-        subtitle = "Not allowed, so a ringing alarm will show as a banner instead",
-        onClick = {
-            runCatching {
-                context.startActivity(
-                    Intent(android.provider.Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
-                        .setData(android.net.Uri.parse("package:${context.packageName}"))
-                )
-            }
-        },
-    )
-}
-
-/**
  * The palette picker: a swatch per scheme, showing the three accents it actually produces.
  *
  * A single dot would be a lie here: the Expressive variant's whole point is that secondary and
@@ -466,7 +427,7 @@ private fun Swatch(
             Modifier
                 .size(56.dp)
                 .clip(CircleShape)
-.background(scheme.primary)
+                .background(scheme.primary)
                 .border(
                     width = if (selected) 3.dp else 0.dp,
                     color = if (selected) {

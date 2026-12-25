@@ -1,6 +1,8 @@
 package app.expressiveclock.widget
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
@@ -29,6 +31,7 @@ import java.util.Locale
 class DigitalClockWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        ensureWeatherRefreshScheduled(context)
         background(context) { store ->
             ids.forEach { DigitalClockWidgetRenderer.update(context, manager, it) }
             store.sweepWidgetConfigs(ClockWidgetProvider.allPlacedWidgetIds(context))
@@ -45,10 +48,14 @@ class DigitalClockWidgetProvider : AppWidgetProvider() {
     }
 
     override fun onDeleted(context: Context, ids: IntArray) {
+        if (placedIds(context).isEmpty()) {
+            cancelWeatherRefresh(context)
+        }
         background(context) { it.deleteWidgetConfigs(ids) }
     }
 
     override fun onRestored(context: Context, oldIds: IntArray, newIds: IntArray) {
+        ensureWeatherRefreshScheduled(context)
         background(context) { store ->
             store.remapWidgetConfigs(oldIds, newIds)
             val manager = AppWidgetManager.getInstance(context)
@@ -59,6 +66,27 @@ class DigitalClockWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
+            ACTION_SCHEDULED_WEATHER_REFRESH -> {
+                scheduleNextWeatherRefresh(context)
+                background(context) {
+                    val manager = AppWidgetManager.getInstance(context)
+                    val ids = manager.getAppWidgetIds(component(context))
+                    if (ids.isEmpty()) {
+                        cancelWeatherRefresh(context)
+                        return@background
+                    }
+                    val freshBadge = WidgetWeatherHelper.getWeatherBadge(context, forceRefresh = true)
+                    ids.forEach {
+                        DigitalClockWidgetRenderer.update(
+                            context,
+                            manager,
+                            it,
+                            weatherOverride = freshBadge.ifBlank { null },
+                        )
+                    }
+                }
+            }
+
             ACTION_WEATHER_TAP -> {
                 val now = SystemClock.elapsedRealtime()
                 val isDoubleTap = (now - lastWeatherTapElapsed) <= DOUBLE_TAP_WINDOW_MS
@@ -67,31 +95,63 @@ class DigitalClockWidgetProvider : AppWidgetProvider() {
                 if (isDoubleTap) {
                     lastWeatherTapElapsed = 0L
                     pendingWeatherSingleTapJob?.cancel()
+                    if (isRefreshingWeather) return
+                    isRefreshingWeather = true
+
                     background(context) {
-                        coroutineScope {
-                            val manager = AppWidgetManager.getInstance(context)
-                            val ids = manager.getAppWidgetIds(component(context))
-                            ids.forEach {
-                                DigitalClockWidgetRenderer.update(
-                                    context,
-                                    manager,
-                                    it,
-                                    weatherOverride = "ICON:LOADING|D|...",
-                                )
+                        try {
+                            coroutineScope {
+                                val manager = AppWidgetManager.getInstance(context)
+                                val ids = manager.getAppWidgetIds(component(context))
+                                if (ids.isEmpty()) return@coroutineScope
+
+                                val badgeDeferred = async {
+                                    WidgetWeatherHelper.getWeatherBadge(context, forceRefresh = true)
+                                }
+
+                                // 24 frames at 50 ms (~20 fps) counter-clockwise cloud loop
+                                var frame = 0
+                                val startMs = SystemClock.elapsedRealtime()
+                                while (frame < MAX_LOADER_FRAMES) {
+                                    val step = frame % LOADER_FRAME_COUNT
+                                    val token = "ICON:LOADING_F:$step:$LOADER_FRAME_COUNT|D|"
+                                    ids.forEach {
+                                        DigitalClockWidgetRenderer.update(
+                                            context,
+                                            manager,
+                                            it,
+                                            weatherOverride = token,
+                                        )
+                                    }
+                                    delay(LOADER_FRAME_MS)
+                                    frame++
+                                    val elapsed = SystemClock.elapsedRealtime() - startMs
+                                    if (elapsed >= MIN_LOADER_MS && badgeDeferred.isCompleted) break
+                                }
+
+                                val freshBadge = badgeDeferred.await()
+
+                                ids.forEach {
+                                    DigitalClockWidgetRenderer.update(
+                                        context,
+                                        manager,
+                                        it,
+                                        weatherOverride = "ICON:LOADING_DONE|D|",
+                                    )
+                                }
+                                delay(DONE_CHECKMARK_MS)
+
+                                ids.forEach {
+                                    DigitalClockWidgetRenderer.update(
+                                        context,
+                                        manager,
+                                        it,
+                                        weatherOverride = freshBadge.ifBlank { null },
+                                    )
+                                }
                             }
-                            val badgeDeferred = async {
-                                WidgetWeatherHelper.getWeatherBadge(context, forceRefresh = true)
-                            }
-                            delay(1150L)
-                            val freshBadge = badgeDeferred.await()
-                            ids.forEach {
-                                DigitalClockWidgetRenderer.update(
-                                    context,
-                                    manager,
-                                    it,
-                                    weatherOverride = freshBadge,
-                                )
-                            }
+                        } finally {
+                            isRefreshingWeather = false
                         }
                     }
                 } else {
@@ -167,6 +227,7 @@ class DigitalClockWidgetProvider : AppWidgetProvider() {
             Intent.ACTION_MY_PACKAGE_REPLACED,
                 -> {
                 isShowingCalendarEvent = false
+                scheduleNextWeatherRefresh(context)
                 background(context) {
                     val manager = AppWidgetManager.getInstance(context)
                     manager.getAppWidgetIds(component(context)).forEach {
@@ -284,7 +345,20 @@ class DigitalClockWidgetProvider : AppWidgetProvider() {
     companion object {
         const val ACTION_WEATHER_TAP = "app.expressiveclock.action.WEATHER_TAP"
         const val ACTION_DATE_TAP = "app.expressiveclock.action.DATE_TAP"
+        const val ACTION_SCHEDULED_WEATHER_REFRESH = "app.expressiveclock.action.SCHEDULED_WEATHER_REFRESH"
+
         private const val DOUBLE_TAP_WINDOW_MS = 420L
+        private const val WEATHER_REFRESH_INTERVAL_MS = 30L * 60L * 1000L // 30 minutes
+        private const val WEATHER_ALARM_REQUEST_CODE = 3030
+
+        private const val LOADER_FRAME_COUNT = 24
+        private const val LOADER_FRAME_MS = 50L
+        private const val MIN_LOADER_MS = 1200L
+        private const val MAX_LOADER_FRAMES = 60
+        private const val DONE_CHECKMARK_MS = 380L
+
+        @Volatile
+        private var isRefreshingWeather: Boolean = false
 
         @Volatile
         private var lastWeatherTapElapsed: Long = 0L
@@ -305,6 +379,62 @@ class DigitalClockWidgetProvider : AppWidgetProvider() {
         private var dateOverlayResetJob: Job? = null
 
         fun component(context: Context) = ComponentName(context, DigitalClockWidgetProvider::class.java)
+
+        private fun weatherAlarmIntent(context: Context): Intent =
+            Intent(context.applicationContext, DigitalClockWidgetProvider::class.java).apply {
+                action = ACTION_SCHEDULED_WEATHER_REFRESH
+            }
+
+        fun ensureWeatherRefreshScheduled(context: Context) {
+            val app = context.applicationContext
+            val existing = PendingIntent.getBroadcast(
+                app,
+                WEATHER_ALARM_REQUEST_CODE,
+                weatherAlarmIntent(app),
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            )
+            if (existing == null) {
+                scheduleNextWeatherRefresh(app)
+            }
+        }
+
+        fun scheduleNextWeatherRefresh(context: Context) {
+            val app = context.applicationContext
+            val alarmManager = app.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val pi = PendingIntent.getBroadcast(
+                app,
+                WEATHER_ALARM_REQUEST_CODE,
+                weatherAlarmIntent(app),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val triggerAt = SystemClock.elapsedRealtime() + WEATHER_REFRESH_INTERVAL_MS
+            try {
+                alarmManager.setExactAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAt,
+                    pi,
+                )
+            } catch (_: SecurityException) {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAt,
+                    pi,
+                )
+            }
+        }
+
+        fun cancelWeatherRefresh(context: Context) {
+            val app = context.applicationContext
+            val alarmManager = app.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+            val pi = PendingIntent.getBroadcast(
+                app,
+                WEATHER_ALARM_REQUEST_CODE,
+                weatherAlarmIntent(app),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            alarmManager.cancel(pi)
+            pi.cancel()
+        }
 
         fun refreshAll(context: Context) {
             val app = context.applicationContext

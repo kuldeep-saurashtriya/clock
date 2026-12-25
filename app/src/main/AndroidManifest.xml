@@ -25,7 +25,6 @@
     <uses-permission android:name="android.permission.READ_CALENDAR" />
 
     <!-- Commented out so UPI / Google Pay does not flag sideloaded overlay permissions -->
-    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <!-- <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" /> -->
 
     <!-- Battery optimization exemption for background timers and alarms. -->
@@ -115,16 +114,6 @@
             </intent-filter>
         </activity-alias>
 
-        <activity
-            android:name=".alarm.AlarmRingActivity"
-            android:exported="false"
-            android:launchMode="singleInstance"
-            android:excludeFromRecents="true"
-            android:turnScreenOn="true"
-            android:showWhenLocked="true"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode|density|fontScale"
-            android:theme="@style/Theme.MaterialClock.App" />
-
         <service
             android:name=".alarm.AlarmService"
             android:exported="false"
@@ -189,7 +178,7 @@
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="app.expressiveclock.action.WEATHER_TAP" />
                 <action android:name="app.expressiveclock.action.DATE_TAP" />
-                <action android:name="app.expressiveclock.action.PREVIEW_WEATHER" />
+                <action android:name="app.expressiveclock.action.SCHEDULED_WEATHER_REFRESH" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.LOCALE_CHANGED" />

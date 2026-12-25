@@ -22,7 +22,6 @@ import app.expressiveclock.core.Alarm
 import app.expressiveclock.data.WeekStart
 import app.expressiveclock.data.order
 import kotlinx.coroutines.launch
-import java.time.DayOfWeek
 import java.time.LocalTime
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -45,7 +44,7 @@ fun AlarmEditSheet(
     var editingHour by rememberSaveable(initial.id) { mutableStateOf(true) }
     var label by rememberSaveable(initial.id) { mutableStateOf(initial.label) }
     var days by remember(initial.id) { mutableStateOf(initial.days) }
-    var vibrate by rememberSaveable(initial.id) { mutableStateOf(initial.vibrate) }
+    var vibrationPattern by rememberSaveable(initial.id) { mutableStateOf(initial.vibrationPattern) }
     var soundUri by rememberSaveable(initial.id) { mutableStateOf(initial.soundUri) }
 
     var showSoundSourceDialog by remember { mutableStateOf(false) }
@@ -96,7 +95,7 @@ fun AlarmEditSheet(
             label = label,
             days = days,
             weekOrder = weekStart.order(systemFirstDay()),
-            vibrate = vibrate,
+            vibrationPattern = vibrationPattern,
             soundLabel = soundLabel,
             showDelete = onDelete != null,
             onHourChange = { hour = it },
@@ -105,7 +104,7 @@ fun AlarmEditSheet(
             onEditingHourChange = { editingHour = it },
             onLabelChange = { label = it },
             onToggleDay = { day -> days = if (day in days) days - day else days + day },
-            onVibrateChange = { vibrate = it },
+            onVibrationPatternChange = { vibrationPattern = it },
             onSoundClick = {
                 showSoundSourceDialog = true
             },
@@ -123,8 +122,9 @@ fun AlarmEditSheet(
                     label = label.trim(),
                     days = days,
                     enabled = true,
-                    vibrate = vibrate,
+                    vibrate = vibrationPattern.isEnabled,
                     soundUri = soundUri,
+                    vibrationPattern = vibrationPattern,
                 )
                 scope.launch {
                     sheetState.hide()

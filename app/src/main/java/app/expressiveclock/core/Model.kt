@@ -9,6 +9,83 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
+ * Alarm vibration patterns modeled after OxygenOS / OnePlus Clock.
+ *
+ * On OnePlus / Oplus devices, [oplusRingtoneType] maps to the exact `ringtoneVibrateType` values
+ * (4..8) used by `com.oplus.os.WaveformEffect.Builder`, which the O-Haptics engine resolves to
+ * firmware waveforms 41..45 at alarm strength 2400. [timings] and [amplitudes] act as fallbacks
+ * on non-OnePlus devices.
+ */
+enum class AlarmVibration(
+    val label: String,
+    val oplusRingtoneType: Int?,
+    val timings: LongArray,
+    val amplitudes: IntArray,
+) {
+    NONE(
+        label = "No vibration",
+        oplusRingtoneType = null,
+        timings = longArrayOf(),
+        amplitudes = intArrayOf(),
+    ),
+    DEFAULT(
+        label = "Default",
+        oplusRingtoneType = null,
+        timings = longArrayOf(0L, 480L, 480L),
+        amplitudes = intArrayOf(0, 255, 0),
+    ),
+    WALTZ(
+        label = "Waltz",
+        oplusRingtoneType = 4,
+        timings = longArrayOf(0L, 90L, 210L, 55L, 185L, 55L, 420L),
+        amplitudes = intArrayOf(0, 255, 0, 210, 0, 210, 0),
+    ),
+    SYNCOPATION(
+        label = "Syncopation",
+        oplusRingtoneType = 5,
+        timings = longArrayOf(0L, 60L, 120L, 110L, 210L, 60L, 100L, 110L, 420L),
+        amplitudes = intArrayOf(0, 220, 0, 255, 0, 220, 0, 255, 0),
+    ),
+    HEARTBEAT(
+        label = "Heartbeat",
+        oplusRingtoneType = 6,
+        timings = longArrayOf(0L, 70L, 120L, 120L, 620L),
+        amplitudes = intArrayOf(0, 220, 0, 255, 0),
+    ),
+    LONG(
+        label = "Long",
+        oplusRingtoneType = 7,
+        timings = longArrayOf(0L, 1200L, 500L),
+        amplitudes = intArrayOf(0, 255, 0),
+    ),
+    VOLLEY(
+        label = "Volley",
+        oplusRingtoneType = 8,
+        timings = longArrayOf(0L, 55L, 95L, 55L, 95L, 55L, 95L, 55L, 95L, 95L, 460L),
+        amplitudes = intArrayOf(0, 220, 0, 235, 0, 245, 0, 255, 0, 255, 0),
+    ),
+    ;
+
+    val isEnabled: Boolean get() = this != NONE
+
+    companion object {
+        val EFFECTS: List<AlarmVibration> = listOf(
+            DEFAULT,
+            WALTZ,
+            SYNCOPATION,
+            HEARTBEAT,
+            LONG,
+            VOLLEY,
+        )
+
+        fun fromName(name: String?, fallbackVibrate: Boolean = true): AlarmVibration =
+            name?.let { target ->
+                entries.firstOrNull { it.name.equals(target, ignoreCase = true) }
+            } ?: if (fallbackVibrate) DEFAULT else NONE
+    }
+}
+
+/**
  * One alarm.
  *
  * [days] empty means a one-shot: it fires at the next occurrence of [time] and disarms itself.
@@ -32,6 +109,7 @@ data class Alarm(
      * pending, which keeps every caller (scheduler, list, boot receiver) automatically correct.
      */
     val snoozedUntilMillis: Long? = null,
+    val vibrationPattern: AlarmVibration = if (vibrate) AlarmVibration.DEFAULT else AlarmVibration.NONE,
 ) {
     val isOneShot: Boolean get() = days.isEmpty()
 
